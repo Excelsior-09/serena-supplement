@@ -69,12 +69,18 @@ export interface Translations {
     eyebrow: string;
     title: string;
     subtitle: string;
-    features: [string, string, string];
+    features: string[];
     priceLabel: string;
     offerSelectorLabel: string;
+    offerSelectorSubtitle: string;
     cta: string;
     codNote: string;
     imageAlt: string;
+    reassurance: {
+      cod: string;
+      country: string;
+      payOnDelivery: string;
+    };
   };
   offers: {
     sectionEyebrow: string;
@@ -282,15 +288,21 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       subtitle:
         "Descubre Cortisol Balance de SerenaVía, con magnesio glicinato, L-teanina y ashwagandha.",
       features: [
-        "60 cápsulas por frasco · Fórmula con 3 ingredientes",
+        "60 cápsulas por frasco · Formato cómodo para el día a día",
         "Magnesio glicinato (200 mg), L-teanina (150 mg) y ashwagandha (150 mg)",
-        "Pago contra reembolso en España sin tarjeta ni registro",
       ],
       priceLabel: "Pack seleccionado",
-      offerSelectorLabel: "Pack actual",
-      cta: "ELEGIR PACK Y PEDIR",
+      offerSelectorLabel: "ELIGE TU FORMATO",
+      offerSelectorSubtitle:
+        "Todos los precios incluyen IVA aplicable según configuración comercial y se abonan en euros al recibir el pedido.",
+      cta: "CONTINUAR AL FORMULARIO DE PEDIDO",
       codNote: "Pagas únicamente al recibir tu pedido en casa. Sin pago online.",
       imageAlt: "Frasco de Cortisol Balance de SerenaVía sobre piedra natural",
+      reassurance: {
+        cod: "Pago contra reembolso",
+        country: "Envío en España",
+        payOnDelivery: "Pago al recibir tu pedido",
+      },
     },
     offers: {
       sectionEyebrow: "ELIGE TU FORMATO",
@@ -573,17 +585,23 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       eyebrow: "SERENAVÍA · SUPLEMENTO ALIMENTAR",
       title: "Três ingredientes. Uma rotina de bem-estar mais simples.",
       subtitle:
-        "Uma fórmula que combina magnésio, L-teanina e ashwagandha em cápsulas práticas para complementar a tua rotina diária de bem-estar.",
+        "Descobre Cortisol Balance da SerenaVía, com glicinato de magnésio, L-teanina e ashwagandha.",
       features: [
-        "Fórmula de três ingredientes: glicinato de magnésio, L-teanina e ashwagandha",
-        "60 cápsulas por frasco num formato prático para o dia a dia",
-        "Pagamento à cobrança em Portugal sem cartão nem registo prévio",
+        "60 cápsulas por frasco · Formato prático para o dia a dia",
+        "Glicinato de magnésio (200 mg), L-teanina (150 mg) e ashwagandha (150 mg)",
       ],
-      priceLabel: "Preço do pack selecionado",
-      offerSelectorLabel: "Escolhe a tua opção",
-      cta: "ENCOMENDAR AGORA — PAGAMENTO À COBRANÇA",
+      priceLabel: "Pack selecionado",
+      offerSelectorLabel: "ESCOLHE O TEU FORMATO",
+      offerSelectorSubtitle:
+        "Todos os preços incluem IVA aplicável e são pagos em euros no ato da entrega.",
+      cta: "CONTINUAR PARA O FORMULÁRIO DE ENCOMENDA",
       codNote: "Pagas apenas ao receber a tua encomenda em casa. Sem pagamento online.",
       imageAlt: "Frasco de Cortisol Balance da SerenaVía sobre pedra natural",
+      reassurance: {
+        cod: "Pagamento à cobrança",
+        country: "Envio em Portugal",
+        payOnDelivery: "Pagas ao receber a encomenda",
+      },
     },
     offers: {
       sectionEyebrow: "ESCOLHE O TEU FORMATO",

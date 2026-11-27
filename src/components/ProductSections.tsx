@@ -11,7 +11,6 @@ import {
 } from "lucide-react";
 import { PRODUCT_CONFIG, formatEur } from "@/config/product";
 import { useStore } from "@/context/StoreContext";
-import { OfferCards } from "./OfferCards";
 import { CustomerExperiences } from "./CustomerExperiences";
 
 export function ProductSections() {
@@ -63,37 +62,6 @@ export function ProductSections() {
 
   return (
     <>
-      {/* SINGLE MAIN OFFER SELECTOR */}
-      <section
-        id="offer-selector"
-        className="border-y border-[#DCE5D7] bg-[#DCE5D7]/35 py-10 sm:py-14"
-      >
-        <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="mx-auto max-w-2xl text-center">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#3D5B4C]">
-              {t.offers.sectionEyebrow}
-            </p>
-            <h2 className="mt-2 font-serif text-3xl font-semibold text-[#1F2A24] sm:text-4xl">
-              {t.offers.sectionTitle}
-            </h2>
-            <p className="mt-2 text-sm text-[#55635B]">
-              {t.offers.sectionSubtitle}
-            </p>
-          </div>
-          <div className="mt-8">
-            <OfferCards />
-          </div>
-          <div className="mt-6 text-center">
-            <a
-              href="#order-form"
-              className="inline-flex items-center justify-center rounded-xl bg-[#3D5B4C] px-8 py-4 text-sm font-semibold tracking-wide text-white shadow-sm transition hover:bg-[#2E463A]"
-            >
-              {t.finalOffer.cta} · {formatEur(selectedOffer.priceEur)}
-            </a>
-          </div>
-        </div>
-      </section>
-
       {/* COMPACT COD REASSURANCE STRIP */}
       <section className="border-b border-[#DCE5D7] bg-white py-5">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-6 gap-y-3 px-4 sm:px-6">
