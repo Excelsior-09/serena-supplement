@@ -220,29 +220,39 @@ export async function processCheckout(
 
     await saveOrder(draftOrder);
 
-    // Send Telegram Notification
-    const telegramResult = await sendOrderNotificationToTelegram(
-      {
-        orderId: draftOrder.orderId,
-        sku: PRODUCT_SKU,
-        productName: PRODUCT_CONFIG.name,
-        packName,
-        quantity: offer.bottles,
-        totalPrice: offer.priceEur,
-        customerName,
-        phone,
-        email: email || undefined,
-        country,
-        city,
-        postalCode,
-        address,
-        note: note || undefined,
-        orderDate: now,
-      },
-      fetchImpl
-    );
+    // Send Telegram Notification (non-blocking — order is always confirmed to the customer)
+    // Telegram failures are recorded in the order record for admin follow-up,
+    // but do NOT prevent the customer from receiving a successful confirmation.
+    let telegramResult;
+    try {
+      telegramResult = await sendOrderNotificationToTelegram(
+        {
+          orderId: draftOrder.orderId,
+          sku: PRODUCT_SKU,
+          productName: PRODUCT_CONFIG.name,
+          packName,
+          quantity: offer.bottles,
+          totalPrice: offer.priceEur,
+          customerName,
+          phone,
+          email: email || undefined,
+          country,
+          city,
+          postalCode,
+          address,
+          note: note || undefined,
+          orderDate: now,
+        },
+        fetchImpl
+      );
+    } catch {
+      telegramResult = {
+        success: false,
+        error: "Telegram notification threw an unexpected error.",
+      };
+    }
 
-    const updatedOrder =
+    const finalOrder =
       (await updateOrderRecord(draftOrder.orderId, (current) => ({
         ...current,
         telegram: {
@@ -253,17 +263,14 @@ export async function processCheckout(
         },
       }))) ?? draftOrder;
 
+    // Log Telegram failures server-side only — never expose to the customer
     if (!telegramResult.success) {
-      return {
-        status: 502,
-        body: {
-          error: "Unable to process order notification. Please try again.",
-          code: "TELEGRAM_NOTIFICATION_FAILED",
-          orderId: updatedOrder.orderId,
-        },
-      };
+      console.error(
+        `[checkout] Telegram notification failed for order ${finalOrder.orderId}: ${telegramResult.error ?? "unknown error"}`
+      );
     }
 
+    // Always record analytics and return success — the order is saved regardless of Telegram status
     await recordAnalyticsEvent({
       type: "order_submit",
       country,
@@ -275,21 +282,22 @@ export async function processCheckout(
       status: 201,
       body: {
         order: {
-          orderId: updatedOrder.orderId,
-          customerName: updatedOrder.customerName,
-          phone: updatedOrder.phone,
-          email: updatedOrder.email,
-          address: updatedOrder.address,
-          city: updatedOrder.city,
-          postalCode: updatedOrder.postalCode,
-          country: updatedOrder.country,
-          productName: updatedOrder.productName,
-          productQuantity: updatedOrder.productQuantity,
-          selectedBundle: updatedOrder.selectedBundle,
-          totalPrice: updatedOrder.totalPrice,
-          currency: updatedOrder.currency,
-          orderTimestamp: updatedOrder.orderTimestamp,
-          orderStatus: updatedOrder.orderStatus,
+          orderId: finalOrder.orderId,
+          customerName: finalOrder.customerName,
+          phone: finalOrder.phone,
+          email: finalOrder.email,
+          address: finalOrder.address,
+          city: finalOrder.city,
+          postalCode: finalOrder.postalCode,
+          country: finalOrder.country,
+          productName: finalOrder.productName,
+          productQuantity: finalOrder.productQuantity,
+          selectedBundle: finalOrder.selectedBundle,
+          totalPrice: finalOrder.totalPrice,
+          currency: finalOrder.currency,
+          orderTimestamp: finalOrder.orderTimestamp,
+          orderStatus: finalOrder.orderStatus,
+          telegramSent: telegramResult.success,
         },
       },
     };
