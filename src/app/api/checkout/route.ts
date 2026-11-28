@@ -12,11 +12,9 @@ import {
   findDuplicateOrder,
   generateOrderId,
   saveOrder,
-  updateOrderRecord,
   type OrderRecord,
 } from "@/lib/orders-store";
 import {
-  formatMoroccoTimestamp,
   getPackLabel,
   sendOrderNotificationToTelegram,
   type FetchLike,
@@ -45,13 +43,13 @@ const VALID_BUNDLES = new Set<OfferId>(["single", "double", "triple"]);
 // In-flight locking to prevent concurrent double-click race conditions
 const inFlightKeys = new Set<string>();
 
-// In-memory sliding rate limiter: max 10 requests per minute per IP
+// In-memory sliding rate limiter: max 15 requests per minute per IP
 const rateLimitMap = new Map<string, number[]>();
 
 function checkRateLimit(ip: string): boolean {
   const now = Date.now();
   const windowMs = 60 * 1000;
-  const maxRequests = 10;
+  const maxRequests = 15;
   const timestamps = (rateLimitMap.get(ip) || []).filter(
     (t) => now - t < windowMs
   );
@@ -66,8 +64,8 @@ function checkRateLimit(ip: string): boolean {
 function sanitizeInput(val: unknown, maxLen = 250): string {
   if (typeof val !== "string") return "";
   return val
-    .replace(/[<>]/g, "") // Strip HTML angle brackets
-    .replace(/[\x00-\x1F\x7F]/g, "") // Strip control characters
+    .replace(/[<>]/g, "")
+    .replace(/[\x00-\x1F\x7F]/g, "")
     .trim()
     .slice(0, maxLen);
 }
@@ -184,14 +182,65 @@ export async function processCheckout(
   if (idempotencyKey) inFlightKeys.add(idempotencyKey);
 
   try {
+    // Authoritative server-side offer pricing & SKU
     const offer = getOfferById(selectedBundle);
     const unitPrice = Math.round((offer.priceEur / offer.bottles) * 100) / 100;
     const now = new Date();
     const orderTimestamp = now.toISOString();
+    const orderId = generateOrderId(country);
     const packName = getPackLabel(offer.id, offer.bottles);
 
-    const draftOrder: OrderRecord = {
-      orderId: generateOrderId(country),
+    // Send Telegram notification first; only confirm order when Telegram returns ok: true
+    const telegramResult = await sendOrderNotificationToTelegram(
+      {
+        orderId,
+        sku: PRODUCT_SKU,
+        productName: PRODUCT_CONFIG.name,
+        packName,
+        quantity: offer.bottles,
+        totalPrice: offer.priceEur,
+        customerName,
+        phone,
+        email: email || undefined,
+        country,
+        city,
+        postalCode,
+        address,
+        note: note || undefined,
+        orderDate: now,
+      },
+      fetchImpl
+    );
+
+    if (!telegramResult.success) {
+      if (telegramResult.notConfigured) {
+        console.error(
+          `[checkout] Server configuration error for order ${orderId}: Telegram credentials missing.`
+        );
+        return {
+          status: 503,
+          body: {
+            error: "Order service is not configured on the server.",
+            code: "TELEGRAM_NOT_CONFIGURED",
+          },
+        };
+      }
+
+      console.error(
+        `[checkout] Telegram delivery failed for order ${orderId}: ${telegramResult.error ?? "unknown error"}`
+      );
+      return {
+        status: 502,
+        body: {
+          error: "Unable to send order notification. Please try again.",
+          code: "TELEGRAM_DELIVERY_FAILED",
+        },
+      };
+    }
+
+    // Telegram confirmed delivery — persist order record (non-fatal on read-only filesystems)
+    const confirmedOrder: OrderRecord = {
+      orderId,
       idempotencyKey,
       customerName,
       phone,
@@ -213,91 +262,45 @@ export async function processCheckout(
       orderTimestamp,
       orderStatus: "Pending Confirmation",
       telegram: {
-        status: "in_flight",
-        sentAt: orderTimestamp,
+        status: "sent",
+        messageId: telegramResult.messageId,
+        sentAt: new Date().toISOString(),
       },
     };
 
-    await saveOrder(draftOrder);
-
-    // Send Telegram Notification (non-blocking — order is always confirmed to the customer)
-    // Telegram failures are recorded in the order record for admin follow-up,
-    // but do NOT prevent the customer from receiving a successful confirmation.
-    let telegramResult;
-    try {
-      telegramResult = await sendOrderNotificationToTelegram(
-        {
-          orderId: draftOrder.orderId,
-          sku: PRODUCT_SKU,
-          productName: PRODUCT_CONFIG.name,
-          packName,
-          quantity: offer.bottles,
-          totalPrice: offer.priceEur,
-          customerName,
-          phone,
-          email: email || undefined,
-          country,
-          city,
-          postalCode,
-          address,
-          note: note || undefined,
-          orderDate: now,
-        },
-        fetchImpl
-      );
-    } catch {
-      telegramResult = {
-        success: false,
-        error: "Telegram notification threw an unexpected error.",
-      };
-    }
-
-    const finalOrder =
-      (await updateOrderRecord(draftOrder.orderId, (current) => ({
-        ...current,
-        telegram: {
-          status: telegramResult.success ? "sent" : "failed",
-          messageId: telegramResult.messageId,
-          sentAt: new Date().toISOString(),
-          error: telegramResult.error,
-        },
-      }))) ?? draftOrder;
-
-    // Log Telegram failures server-side only — never expose to the customer
-    if (!telegramResult.success) {
+    await saveOrder(confirmedOrder).catch((err) => {
       console.error(
-        `[checkout] Telegram notification failed for order ${finalOrder.orderId}: ${telegramResult.error ?? "unknown error"}`
+        `[checkout] Order ${orderId} sent to Telegram, but persistence failed:`,
+        err instanceof Error ? err.message : "unknown"
       );
-    }
+    });
 
-    // Always record analytics and return success — the order is saved regardless of Telegram status
     await recordAnalyticsEvent({
       type: "order_submit",
       country,
       offerId: offer.id,
       valueEur: offer.priceEur,
-    });
+    }).catch(() => {});
 
     return {
       status: 201,
       body: {
         order: {
-          orderId: finalOrder.orderId,
-          customerName: finalOrder.customerName,
-          phone: finalOrder.phone,
-          email: finalOrder.email,
-          address: finalOrder.address,
-          city: finalOrder.city,
-          postalCode: finalOrder.postalCode,
-          country: finalOrder.country,
-          productName: finalOrder.productName,
-          productQuantity: finalOrder.productQuantity,
-          selectedBundle: finalOrder.selectedBundle,
-          totalPrice: finalOrder.totalPrice,
-          currency: finalOrder.currency,
-          orderTimestamp: finalOrder.orderTimestamp,
-          orderStatus: finalOrder.orderStatus,
-          telegramSent: telegramResult.success,
+          orderId: confirmedOrder.orderId,
+          customerName: confirmedOrder.customerName,
+          phone: confirmedOrder.phone,
+          email: confirmedOrder.email,
+          address: confirmedOrder.address,
+          city: confirmedOrder.city,
+          postalCode: confirmedOrder.postalCode,
+          country: confirmedOrder.country,
+          productName: confirmedOrder.productName,
+          productQuantity: confirmedOrder.productQuantity,
+          selectedBundle: confirmedOrder.selectedBundle,
+          totalPrice: confirmedOrder.totalPrice,
+          currency: confirmedOrder.currency,
+          orderTimestamp: confirmedOrder.orderTimestamp,
+          orderStatus: confirmedOrder.orderStatus,
         },
       },
     };
@@ -316,7 +319,11 @@ export async function POST(request: NextRequest) {
     const body = (await request.json().catch(() => ({}))) as CheckoutRequestBody;
     const result = await processCheckout(body, undefined, ip);
     return NextResponse.json(result.body, { status: result.status });
-  } catch {
+  } catch (err) {
+    console.error(
+      "[checkout] Unhandled checkout error:",
+      err instanceof Error ? err.message : "unknown"
+    );
     return NextResponse.json(
       { error: "Unable to process checkout request.", code: "SERVER_ERROR" },
       { status: 500 }

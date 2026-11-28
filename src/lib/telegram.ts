@@ -31,6 +31,7 @@ export interface TelegramOrderDetails {
 
 export interface TelegramSendResult {
   success: boolean;
+  notConfigured?: boolean;
   messageId?: number;
   error?: string;
   httpStatus?: number;
@@ -66,7 +67,6 @@ export function formatMoroccoTimestamp(date: Date = new Date()): string {
     const get = (type: string) => parts.find((p) => p.type === type)?.value || "";
     return `${get("day")}/${get("month")}/${get("year")} ${get("hour")}:${get("minute")}:${get("second")}`;
   } catch {
-    // Fallback if environment lacks timezone data
     const d = date.toISOString().slice(0, 10).split("-").reverse().join("/");
     const t = date.toISOString().slice(11, 19);
     return `${d} ${t}`;
@@ -74,7 +74,7 @@ export function formatMoroccoTimestamp(date: Date = new Date()): string {
 }
 
 /**
- * Formats pack label based on offer ID.
+ * Formats pack label based on offer ID / quantity.
  */
 export function getPackLabel(offerId: OfferId, quantity: number): string {
   if (quantity === 1 || offerId === "single") return "1 bottle";
@@ -84,68 +84,49 @@ export function getPackLabel(offerId: OfferId, quantity: number): string {
 
 /**
  * Builds the plain text Telegram order notification message.
- * Plain text format is strictly preferred to avoid Markdown/HTML injection or parse failures.
+ * Plain text format avoids Markdown/HTML parsing issues from customer names or addresses.
  */
 export function buildOrderTelegramMessage(order: TelegramOrderDetails): string {
   const countryName = order.country === "PT" ? "Portugal" : "Spain";
-  const customerEmail = order.email && order.email.trim() ? order.email.trim() : "Not provided";
-  const customerNote = order.note && order.note.trim() ? order.note.trim() : "Not provided";
+  const customerEmail =
+    order.email && order.email.trim() ? order.email.trim() : "Not provided";
+  const customerNote =
+    order.note && order.note.trim() ? order.note.trim() : "None";
   const moroccoDate = formatMoroccoTimestamp(order.orderDate || new Date());
   const priceFormatted = `€${order.totalPrice.toFixed(2)}`;
 
   return [
-    "🛒 NEW SERENAVÍA COD ORDER",
+    "🛒 NEW SERENAVÍA ORDER",
     "",
-    "━━━━━━━━━━━━━━━━━━",
+    `Order date: ${moroccoDate}`,
+    "Timezone: Africa/Casablanca",
     "",
-    "📦 PRODUCT INFORMATION",
-    "",
-    `SKU: ${order.sku}`,
     `Product: ${order.productName}`,
-    `Pack: ${order.packName}`,
+    `SKU: ${order.sku}`,
+    "",
+    `Offer: ${order.packName}`,
     `Quantity: ${order.quantity}`,
-    `Total Price: ${priceFormatted}`,
+    `Total: ${priceFormatted}`,
+    "Payment: Cash on Delivery",
     "",
-    "━━━━━━━━━━━━━━━━━━",
-    "",
-    "👤 CUSTOMER INFORMATION",
-    "",
-    `Name: ${order.customerName}`,
+    `Customer name: ${order.customerName}`,
     `Phone: ${order.phone}`,
     `Email: ${customerEmail}`,
     "",
-    "━━━━━━━━━━━━━━━━━━",
-    "",
-    "📍 DELIVERY INFORMATION",
-    "",
     `Country: ${countryName}`,
     `City: ${order.city}`,
-    `ZIP Code: ${order.postalCode}`,
+    `ZIP code: ${order.postalCode}`,
     `Address: ${order.address}`,
-    "",
-    "━━━━━━━━━━━━━━━━━━",
-    "",
-    "📝 ORDER NOTES",
     "",
     `Customer note: ${customerNote}`,
     "",
-    "━━━━━━━━━━━━━━━━━━",
-    "",
-    "🕒 ORDER DATE",
-    "",
-    `${moroccoDate}`,
-    "Timezone: Africa/Casablanca",
-    "",
-    "━━━━━━━━━━━━━━━━━━",
-    "",
-    "Order Source: SerenaVía Website",
-    "Payment Method: Cash on Delivery",
+    "Order status: NEW — PENDING CONFIRMATION",
   ].join("\n");
 }
 
 /**
  * Sends a plain text message via the Telegram Bot API sendMessage method.
- * Runs strictly server-side.
+ * Runs strictly server-side. Never logs the bot token.
  */
 export async function sendTelegramMessage(
   text: string,
@@ -156,7 +137,8 @@ export async function sendTelegramMessage(
   if (!botToken || !chatId) {
     return {
       success: false,
-      error: "Telegram bot token or chat ID is not configured in server environment.",
+      notConfigured: true,
+      error: "Telegram bot credentials are not configured on the server.",
     };
   }
 
@@ -232,12 +214,11 @@ export async function sendTelegramTestMessage(
   const testText = [
     "SERENAVÍA TELEGRAM INTEGRATION TEST",
     "",
-    "━━━━━━━━━━━━━━━━━━",
-    "✅ System: Online",
-    "✅ Store: SerenaVía E-Commerce",
-    "✅ Destination: Private COD Operations Channel",
-    `🕒 Timestamp: ${moroccoDate} (Africa/Casablanca)`,
-    "━━━━━━━━━━━━━━━━━━",
+    "System: Online",
+    "Store: SerenaVía E-Commerce",
+    "Destination: Private COD Operations Channel",
+    `Timestamp: ${moroccoDate} (Africa/Casablanca)`,
+    "",
     "Telegram Bot order notifications are successfully connected and ready.",
   ].join("\n");
 

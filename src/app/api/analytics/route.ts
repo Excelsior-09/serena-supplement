@@ -27,7 +27,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = (await request.json()) as {
+    const body = (await request.json().catch(() => ({}))) as {
       type?: AnalyticsEventType;
       country?: CountryCode;
       offerId?: OfferId;
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
     };
 
     if (!body.type || !VALID_TYPES.has(body.type)) {
-      return NextResponse.json({ error: "Invalid event type" }, { status: 400 });
+      return NextResponse.json({ ok: true, ignored: true }, { status: 200 });
     }
 
     const country: CountryCode = body.country === "PT" ? "PT" : "ES";
@@ -48,6 +48,6 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ event }, { status: 201 });
   } catch {
-    return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
+    return NextResponse.json({ ok: true, ignored: true }, { status: 200 });
   }
 }

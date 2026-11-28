@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import type { CountryCode } from "./i18n";
@@ -49,24 +50,43 @@ export interface OrderRecord {
   telegram: TelegramNotificationInfo;
 }
 
-const DATA_DIR = path.join(process.cwd(), "data");
-const ORDERS_FILE = path.join(DATA_DIR, "orders.json");
+// In-memory store as a reliable fallback for read-only serverless environments (e.g. Vercel)
+let memoryOrders: OrderRecord[] = [];
 
-async function ensureOrdersFile(): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
+function getDataDir(): string {
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join(os.tmpdir(), "serenavia-data");
+  }
+  return path.join(process.cwd(), "data");
+}
+
+function getOrdersFile(): string {
+  return path.join(getDataDir(), "orders.json");
+}
+
+async function ensureOrdersFile(): Promise<boolean> {
   try {
-    await fs.access(ORDERS_FILE);
+    const dir = getDataDir();
+    const file = getOrdersFile();
+    await fs.mkdir(dir, { recursive: true });
+    try {
+      await fs.access(file);
+    } catch {
+      await fs.writeFile(file, "[]", "utf-8");
+    }
+    return true;
   } catch {
-    await fs.writeFile(ORDERS_FILE, "[]", "utf-8");
+    return false;
   }
 }
 
 export async function readOrders(): Promise<OrderRecord[]> {
-  await ensureOrdersFile();
-  const raw = await fs.readFile(ORDERS_FILE, "utf-8");
   try {
+    const ready = await ensureOrdersFile();
+    if (!ready) return [...memoryOrders];
+    const raw = await fs.readFile(getOrdersFile(), "utf-8");
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) return [...memoryOrders];
     return parsed.map((o) => ({
       ...o,
       telegram: o.telegram ?? {
@@ -75,13 +95,20 @@ export async function readOrders(): Promise<OrderRecord[]> {
       },
     }));
   } catch {
-    return [];
+    return [...memoryOrders];
   }
 }
 
 async function writeOrders(orders: OrderRecord[]): Promise<void> {
-  await ensureOrdersFile();
-  await fs.writeFile(ORDERS_FILE, JSON.stringify(orders, null, 2), "utf-8");
+  memoryOrders = orders;
+  try {
+    const ready = await ensureOrdersFile();
+    if (!ready) return;
+    await fs.writeFile(getOrdersFile(), JSON.stringify(orders, null, 2), "utf-8");
+  } catch {
+    // Ignore filesystem write errors in read-only serverless environments;
+    // in-memory store remains updated for the current instance.
+  }
 }
 
 export function generateOrderId(country: CountryCode): string {
@@ -100,6 +127,9 @@ export async function findDuplicateOrder(params: {
   const tenMinutesAgo = Date.now() - 10 * 60 * 1000;
 
   for (const order of orders) {
+    // Only treat successfully sent orders as duplicates so failed attempts can be retried
+    if (order.telegram?.status !== "sent") continue;
+
     if (params.idempotencyKey && order.idempotencyKey === params.idempotencyKey) {
       return order;
     }

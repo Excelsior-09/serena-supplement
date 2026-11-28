@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import type { CountryCode } from "./i18n";
 import type { OfferId } from "@/config/product";
@@ -18,39 +19,72 @@ export interface AnalyticsEvent {
   timestamp: string;
 }
 
-const DATA_DIR = path.join(process.cwd(), "data");
-const ANALYTICS_FILE = path.join(DATA_DIR, "analytics.json");
+let memoryEvents: AnalyticsEvent[] = [];
 
-async function ensureAnalyticsFile(): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
+function getDataDir(): string {
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join(os.tmpdir(), "serenavia-data");
+  }
+  return path.join(process.cwd(), "data");
+}
+
+function getAnalyticsFile(): string {
+  return path.join(getDataDir(), "analytics.json");
+}
+
+async function ensureAnalyticsFile(): Promise<boolean> {
   try {
-    await fs.access(ANALYTICS_FILE);
+    const dir = getDataDir();
+    const file = getAnalyticsFile();
+    await fs.mkdir(dir, { recursive: true });
+    try {
+      await fs.access(file);
+    } catch {
+      await fs.writeFile(file, "[]", "utf-8");
+    }
+    return true;
   } catch {
-    await fs.writeFile(ANALYTICS_FILE, "[]", "utf-8");
+    return false;
   }
 }
 
 export async function readAnalyticsEvents(): Promise<AnalyticsEvent[]> {
-  await ensureAnalyticsFile();
-  const raw = await fs.readFile(ANALYTICS_FILE, "utf-8");
   try {
+    const ready = await ensureAnalyticsFile();
+    if (!ready) return [...memoryEvents];
+    const raw = await fs.readFile(getAnalyticsFile(), "utf-8");
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed : [...memoryEvents];
   } catch {
-    return [];
+    return [...memoryEvents];
   }
 }
 
 export async function recordAnalyticsEvent(
   event: Omit<AnalyticsEvent, "timestamp">
 ): Promise<AnalyticsEvent> {
-  const events = await readAnalyticsEvents();
   const fullEvent: AnalyticsEvent = {
     ...event,
     timestamp: new Date().toISOString(),
   };
+
+  const events = await readAnalyticsEvents();
   events.push(fullEvent);
-  await fs.writeFile(ANALYTICS_FILE, JSON.stringify(events, null, 2), "utf-8");
+  memoryEvents = events;
+
+  try {
+    const ready = await ensureAnalyticsFile();
+    if (ready) {
+      await fs.writeFile(
+        getAnalyticsFile(),
+        JSON.stringify(events, null, 2),
+        "utf-8"
+      );
+    }
+  } catch {
+    // Non-fatal on read-only serverless filesystems
+  }
+
   return fullEvent;
 }
 
@@ -98,7 +132,9 @@ export function computeStoreMetrics(
 
   const totalRevenueEur = orders.reduce((sum, o) => sum + o.totalPrice, 0);
   const averageOrderValueEur =
-    orders.length > 0 ? Math.round((totalRevenueEur / orders.length) * 100) / 100 : null;
+    orders.length > 0
+      ? Math.round((totalRevenueEur / orders.length) * 100) / 100
+      : null;
 
   return {
     pageVisits,
@@ -112,6 +148,6 @@ export function computeStoreMetrics(
     returnAndRefusalRate,
     averageOrderValueEur,
     totalRevenueEur: Math.round(totalRevenueEur * 100) / 100,
-    dailyAdBudgetEur: 10,
+    dailyAdBudgetEur: 25,
   };
 }
