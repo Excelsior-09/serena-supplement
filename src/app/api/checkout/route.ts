@@ -16,16 +16,20 @@ import {
   type OrderRecord,
 } from "@/lib/orders-store";
 import {
-  getPrimeCodConfig,
-  submitLeadToPrimeCod,
+  formatMoroccoTimestamp,
+  getPackLabel,
+  sendOrderNotificationToTelegram,
   type FetchLike,
-} from "@/lib/primecod";
+} from "@/lib/telegram";
 import { recordAnalyticsEvent } from "@/lib/analytics-store";
+
+export const PRODUCT_SKU = "PML009045";
 
 export interface CheckoutRequestBody {
   customerName?: string;
   phone?: string;
   email?: string;
+  note?: string;
   address?: string;
   city?: string;
   postalCode?: string;
@@ -62,13 +66,13 @@ function checkRateLimit(ip: string): boolean {
 function sanitizeInput(val: unknown, maxLen = 250): string {
   if (typeof val !== "string") return "";
   return val
-    .replace(/[<>]/g, "") // Strip HTML angle brackets to prevent XSS
+    .replace(/[<>]/g, "") // Strip HTML angle brackets
     .replace(/[\x00-\x1F\x7F]/g, "") // Strip control characters
     .trim()
     .slice(0, maxLen);
 }
 
-export async function processPrimeCodCheckout(
+export async function processCheckout(
   body: CheckoutRequestBody,
   fetchImpl?: FetchLike,
   clientIp = "127.0.0.1"
@@ -105,6 +109,7 @@ export async function processPrimeCodCheckout(
   const customerName = sanitizeInput(body.customerName, 100);
   const rawPhone = sanitizeInput(body.phone, 30);
   const email = sanitizeInput(body.email, 120);
+  const note = sanitizeInput(body.note, 300);
   const address = sanitizeInput(body.address, 200);
   const city = sanitizeInput(body.city, 100);
   const rawPostalCode = sanitizeInput(body.postalCode, 20);
@@ -141,17 +146,6 @@ export async function processPrimeCodCheckout(
     return {
       status: 400,
       body: { error: "Invalid email format.", code: "INVALID_EMAIL" },
-    };
-  }
-
-  const { productSku } = getPrimeCodConfig();
-  if (!productSku) {
-    return {
-      status: 503,
-      body: {
-        error: "Checkout is temporarily unavailable. Product SKU not configured.",
-        code: "MISSING_SKU",
-      },
     };
   }
 
@@ -192,6 +186,9 @@ export async function processPrimeCodCheckout(
   try {
     const offer = getOfferById(selectedBundle);
     const unitPrice = Math.round((offer.priceEur / offer.bottles) * 100) / 100;
+    const now = new Date();
+    const orderTimestamp = now.toISOString();
+    const packName = getPackLabel(offer.id, offer.bottles);
 
     const draftOrder: OrderRecord = {
       orderId: generateOrderId(country),
@@ -199,12 +196,13 @@ export async function processPrimeCodCheckout(
       customerName,
       phone,
       email: email || undefined,
+      note: note || undefined,
       address,
       city,
       postalCode,
       country,
       productName: PRODUCT_CONFIG.name,
-      productSku,
+      productSku: PRODUCT_SKU,
       productQuantity: offer.bottles,
       selectedBundle: offer.id,
       unitPrice,
@@ -212,36 +210,55 @@ export async function processPrimeCodCheckout(
       currency: "EUR",
       paymentMethod: "COD",
       confirmed: false,
-      orderTimestamp: new Date().toISOString(),
+      orderTimestamp,
       orderStatus: "Pending Confirmation",
-      primeCod: {
-        mode: "api",
-        syncStatus: "in_flight",
-        lastAttemptAt: new Date().toISOString(),
-        message: "Submitting lead to PrimeCOD...",
+      telegram: {
+        status: "in_flight",
+        sentAt: orderTimestamp,
       },
     };
 
     await saveOrder(draftOrder);
 
-    const primeCodResult = await submitLeadToPrimeCod({
-      order: draftOrder,
-      offer,
-      fetchImpl,
-    });
+    // Send Telegram Notification
+    const telegramResult = await sendOrderNotificationToTelegram(
+      {
+        orderId: draftOrder.orderId,
+        sku: PRODUCT_SKU,
+        productName: PRODUCT_CONFIG.name,
+        packName,
+        quantity: offer.bottles,
+        totalPrice: offer.priceEur,
+        customerName,
+        phone,
+        email: email || undefined,
+        country,
+        city,
+        postalCode,
+        address,
+        note: note || undefined,
+        orderDate: now,
+      },
+      fetchImpl
+    );
 
     const updatedOrder =
       (await updateOrderRecord(draftOrder.orderId, (current) => ({
         ...current,
-        primeCod: primeCodResult,
-      }))) ?? { ...draftOrder, primeCod: primeCodResult };
+        telegram: {
+          status: telegramResult.success ? "sent" : "failed",
+          messageId: telegramResult.messageId,
+          sentAt: new Date().toISOString(),
+          error: telegramResult.error,
+        },
+      }))) ?? draftOrder;
 
-    if (primeCodResult.syncStatus !== "synced") {
+    if (!telegramResult.success) {
       return {
         status: 502,
         body: {
-          error: "Unable to register order with fulfillment provider.",
-          code: "PRIMECOD_ERROR",
+          error: "Unable to process order notification. Please try again.",
+          code: "TELEGRAM_NOTIFICATION_FAILED",
           orderId: updatedOrder.orderId,
         },
       };
@@ -273,7 +290,6 @@ export async function processPrimeCodCheckout(
           currency: updatedOrder.currency,
           orderTimestamp: updatedOrder.orderTimestamp,
           orderStatus: updatedOrder.orderStatus,
-          primeCodReference: updatedOrder.primeCod.externalReference,
         },
       },
     };
@@ -290,7 +306,7 @@ export async function POST(request: NextRequest) {
       "127.0.0.1";
 
     const body = (await request.json().catch(() => ({}))) as CheckoutRequestBody;
-    const result = await processPrimeCodCheckout(body, undefined, ip);
+    const result = await processCheckout(body, undefined, ip);
     return NextResponse.json(result.body, { status: result.status });
   } catch {
     return NextResponse.json(

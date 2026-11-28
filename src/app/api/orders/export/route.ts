@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { readOrders } from "@/lib/orders-store";
-import { buildPrimeCodCsv } from "@/lib/primecod";
+import { readOrders, buildOrdersCsv } from "@/lib/orders-store";
 
 function isAuthorizedAdmin(request: NextRequest): boolean {
   const adminKey = process.env.ADMIN_SECRET_KEY?.trim();
@@ -31,13 +30,13 @@ export async function GET(request: NextRequest) {
   }
 
   const orders = await readOrders();
-  const csv = buildPrimeCodCsv(orders);
+  const csv = buildOrdersCsv(orders);
 
   return new NextResponse(csv, {
     status: 200,
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="serenavia-primecod-orders-${new Date().toISOString().slice(0, 10)}.csv"`,
+      "Content-Disposition": `attachment; filename="serenavia-orders-${new Date().toISOString().slice(0, 10)}.csv"`,
       "Cache-Control": "no-store",
     },
   });

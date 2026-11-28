@@ -6,9 +6,9 @@ import {
   type OrderStatus,
 } from "@/lib/orders-store";
 import {
-  processPrimeCodCheckout,
+  processCheckout,
   type CheckoutRequestBody,
-} from "@/app/api/checkout/primecod/route";
+} from "@/app/api/checkout/route";
 
 const VALID_STATUSES = new Set<OrderStatus>([
   "Pending Confirmation",
@@ -85,7 +85,7 @@ export async function POST(request: NextRequest) {
       "127.0.0.1";
 
     const body = (await request.json().catch(() => ({}))) as CheckoutRequestBody;
-    const result = await processPrimeCodCheckout(body, undefined, ip);
+    const result = await processCheckout(body, undefined, ip);
     return NextResponse.json(result.body, { status: result.status });
   } catch {
     return NextResponse.json(

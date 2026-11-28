@@ -2,7 +2,7 @@ import type { CountryCode } from "./i18n";
 
 /**
  * Normalizes a user-entered phone number into standard international E.164 format (+34... or +351...)
- * for PrimeCOD CRM integration.
+ * for COD order notifications and fulfillment integration.
  *
  * Handles:
  * - Numbers with leading '+'

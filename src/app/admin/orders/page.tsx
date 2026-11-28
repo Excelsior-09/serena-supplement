@@ -82,7 +82,7 @@ export default function AdminOrdersPage() {
             className="inline-flex items-center gap-2 rounded-xl bg-[#3D5B4C] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2E463A]"
           >
             <Download className="h-4 w-4" />
-            Export PrimeCOD CSV
+            Export Orders CSV
           </a>
         </div>
       </div>
@@ -148,7 +148,7 @@ export default function AdminOrdersPage() {
               <th className="px-4 py-3">Country / Address</th>
               <th className="px-4 py-3">Bundle</th>
               <th className="px-4 py-3">Total</th>
-              <th className="px-4 py-3">PrimeCOD</th>
+              <th className="px-4 py-3">Telegram</th>
               <th className="px-4 py-3">Status</th>
             </tr>
           </thead>
@@ -193,7 +193,7 @@ export default function AdminOrdersPage() {
                     {formatEur(order.totalPrice)}
                   </td>
                   <td className="px-4 py-3 text-xs text-[#55635B]">
-                    {order.primeCod.syncStatus}
+                    {order.telegram?.status ?? "sent"}
                   </td>
                   <td className="px-4 py-3">
                     <select

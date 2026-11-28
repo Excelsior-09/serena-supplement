@@ -101,7 +101,7 @@ export function OrderForm() {
     setIsSubmitting(true);
 
     try {
-      const response = await fetch("/api/checkout/primecod", {
+      const response = await fetch("/api/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

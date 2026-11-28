@@ -11,21 +11,17 @@ export type OrderStatus =
   | "Returned / Refused"
   | "Cancelled";
 
-export type PrimeCodSyncStatus =
+export type TelegramNotificationStatus =
   | "in_flight"
-  | "synced"
+  | "sent"
   | "failed"
-  | "uncertain_timeout"
-  | "missing_sku"
-  | "manual_export_ready";
+  | "missing_credentials";
 
-export interface PrimeCodSyncInfo {
-  mode: "api" | "manual_fallback";
-  syncStatus: PrimeCodSyncStatus;
-  externalReference?: string;
-  httpStatus?: number;
-  lastAttemptAt: string;
-  message: string;
+export interface TelegramNotificationInfo {
+  status: TelegramNotificationStatus;
+  messageId?: number;
+  sentAt?: string;
+  error?: string;
 }
 
 export interface OrderRecord {
@@ -34,6 +30,7 @@ export interface OrderRecord {
   customerName: string;
   phone: string;
   email?: string;
+  note?: string;
   address: string;
   city: string;
   postalCode: string;
@@ -49,7 +46,7 @@ export interface OrderRecord {
   confirmed: boolean;
   orderTimestamp: string;
   orderStatus: OrderStatus;
-  primeCod: PrimeCodSyncInfo;
+  telegram: TelegramNotificationInfo;
 }
 
 const DATA_DIR = path.join(process.cwd(), "data");
@@ -69,7 +66,14 @@ export async function readOrders(): Promise<OrderRecord[]> {
   const raw = await fs.readFile(ORDERS_FILE, "utf-8");
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((o) => ({
+      ...o,
+      telegram: o.telegram ?? {
+        status: "sent",
+        sentAt: o.orderTimestamp,
+      },
+    }));
   } catch {
     return [];
   }
@@ -144,4 +148,71 @@ export async function updateOrderStatus(
     ...current,
     orderStatus,
   }));
+}
+
+function escapeCsvCell(val: unknown): string {
+  if (val === null || val === undefined) return "";
+  const str = String(val);
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function buildOrdersCsv(orders: OrderRecord[]): string {
+  const headers = [
+    "order_id",
+    "order_status",
+    "country",
+    "customer_name",
+    "customer_phone",
+    "customer_email",
+    "customer_note",
+    "shipping_address",
+    "shipping_city",
+    "shipping_postal_code",
+    "product_name",
+    "product_sku",
+    "bundle_code",
+    "quantity",
+    "unit_price_eur",
+    "total_price_eur",
+    "currency",
+    "payment_method",
+    "confirmed",
+    "order_timestamp",
+    "telegram_status",
+    "telegram_message_id",
+  ];
+
+  const rows = orders.map((order) =>
+    [
+      order.orderId,
+      order.orderStatus,
+      order.country,
+      order.customerName,
+      order.phone,
+      order.email ?? "",
+      order.note ?? "",
+      order.address,
+      order.city,
+      order.postalCode,
+      order.productName,
+      order.productSku,
+      order.selectedBundle,
+      order.productQuantity,
+      order.unitPrice.toFixed(2),
+      order.totalPrice.toFixed(2),
+      order.currency,
+      order.paymentMethod,
+      String(order.confirmed),
+      order.orderTimestamp,
+      order.telegram?.status ?? "unknown",
+      order.telegram?.messageId ?? "",
+    ]
+      .map(escapeCsvCell)
+      .join(",")
+  );
+
+  return [headers.join(","), ...rows].join("\r\n");
 }
