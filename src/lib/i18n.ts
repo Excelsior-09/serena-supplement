@@ -505,7 +505,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       codReassurance: "Pedido sujeto a confirmación. No se realiza ningún cobro online.",
       errors: {
         required: "Por favor, completa todos los campos obligatorios.",
-        invalidPhone: "Introduce un número de teléfono válido en España (9 dígitos).",
+        invalidPhone: "Por favor, introduce un número de teléfono válido.",
         invalidPostalCode: "Introduce un código postal español válido (5 dígitos, entre 01000 y 52999).",
         invalidEmail: "El correo electrónico introducido no tiene un formato válido.",
         consentRequired: "Debes aceptar la política de privacidad para enviar el pedido.",
@@ -804,7 +804,7 @@ export const TRANSLATIONS: Record<Locale, Translations> = {
       codReassurance: "Encomenda sujeita a confirmação. Não é efetuada qualquer cobrança online.",
       errors: {
         required: "Por favor, preenche todos os campos obrigatórios.",
-        invalidPhone: "Introduz um número de telefone válido em Portugal (9 dígitos).",
+        invalidPhone: "Por favor, introduz um número de telefone válido.",
         invalidPostalCode: "Introduz um código postal português válido (formato 1234-567).",
         invalidEmail: "O email introduzido não tem um formato válido.",
         consentRequired: "Deves aceitar a política de privacidade para submeter a encomenda.",
