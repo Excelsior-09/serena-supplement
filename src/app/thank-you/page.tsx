@@ -37,7 +37,21 @@ function ThankYouContent() {
     fetch(`/api/orders?orderId=${encodeURIComponent(orderId)}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { order?: OrderRecord } | null) => {
-        if (data?.order) setOrder(data.order);
+        if (data?.order) {
+          setOrder(data.order);
+          const purchaseKey = `serenavia_fbq_purchase_${orderId}`;
+          if (typeof window !== "undefined" && !window.sessionStorage.getItem(purchaseKey)) {
+            window.sessionStorage.setItem(purchaseKey, "1");
+            if ((window as unknown as { fbq?: (...args: unknown[]) => void }).fbq) {
+              (window as unknown as { fbq: (...args: unknown[]) => void }).fbq("track", "Purchase", {
+                content_name: data.order.productName,
+                value: data.order.totalPrice,
+                currency: "EUR",
+                num_items: data.order.productQuantity,
+              });
+            }
+          }
+        }
       })
       .finally(() => setLoading(false));
   }, [orderId]);

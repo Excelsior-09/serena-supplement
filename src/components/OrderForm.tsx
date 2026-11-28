@@ -43,6 +43,14 @@ export function OrderForm() {
     if (!formStartedRef.current) {
       formStartedRef.current = true;
       trackEvent("form_start", selectedOffer.id, selectedOffer.priceEur);
+      if (typeof window !== "undefined" && (window as unknown as { fbq?: (...args: unknown[]) => void }).fbq) {
+        (window as unknown as { fbq: (...args: unknown[]) => void }).fbq("track", "InitiateCheckout", {
+          content_name: PRODUCT_CONFIG.name,
+          value: selectedOffer.priceEur,
+          currency: "EUR",
+          num_items: selectedOffer.bottles,
+        });
+      }
     }
   };
 
@@ -136,6 +144,14 @@ export function OrderForm() {
           `serenavia_order_${data.order.orderId}`,
           JSON.stringify(data.order)
         );
+        if ((window as unknown as { fbq?: (...args: unknown[]) => void }).fbq) {
+          (window as unknown as { fbq: (...args: unknown[]) => void }).fbq("track", "Purchase", {
+            content_name: PRODUCT_CONFIG.name,
+            value: selectedOffer.priceEur,
+            currency: "EUR",
+            num_items: selectedOffer.bottles,
+          });
+        }
       }
 
       router.push(`/thank-you?orderId=${encodeURIComponent(data.order.orderId)}`);
